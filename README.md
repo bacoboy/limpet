@@ -1,28 +1,62 @@
-# [Limpet](http://limpet.io/)
-[![Build Status](https://travis-ci.org/bacoboy/limpet.svg?branch=master)](https://travis-ci.org/bacoboy/limpet)
+# limpet
 
-A [liquid template](http://liquidmarkup.org/) command line tool.
+A command line tool that renders [Liquid](https://shopify.github.io/liquid/) templates, using environment variables as the template data.
 
-Keep an eye on [this github issue](https://github.com/cobalt-org/liquid-rust/issues/11) for details
-on which filters are implements or not.  The list isn't as complete as I thought when I started this.
+> **Status:** being modernized. The source does not currently build: the port from `rustc-serialize` to `serde` is unfinished.
 
-## Download
-There is a linux 64 bit pre-compiled binary available at bintray
+## Install
 
-[ ![Download](https://api.bintray.com/packages/bacoboy/limpet/limpet/images/download.svg) ](https://bintray.com/bacoboy/limpet/limpet/_latestVersion)
+There is no current binary distribution. The last release, [0.2.3](https://github.com/bacoboy/limpet/releases/tag/0.2.3), has a Linux x86-64 build attached.
+
+To build from source (once the port above is done), install [Rust](https://rustup.rs/) and run:
+
+```sh
+cargo build --release
+```
+
+The binary is written to `target/release/limpet`.
 
 ## Usage
 
-## Compile
-To compile for ubuntu/amazon linux:
-
 ```
-% docker run --rm -v `pwd`:/source -ti schickling/rust cargo build --release
-[snip]
-% file target/release/limpet
-target/release/limpet: ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked (uses shared libs), for GNU/Linux 2.6.26, not stripped
+limpet [options] <source> <dest>
+limpet [options] --recursive <dir>
+limpet (--help | --version)
+
+Options:
+  -h, --help           Show the help message.
+  -v, --version        Show the version of limpet.
+  -r, --recursive      Render every matching file under <dir>.
+  -e, --extension=EXT  Extension to match in recursive mode [default: liquid].
 ```
 
-The binary will be `target/release/limpet` and is currently under around 2MB
+### Render one file
 
-TODO: publish via Travis-CI
+Every environment variable is available in the template under its own name.
+
+```sh
+echo 'Hello {{ NAME | upcase }}!' > greeting.liquid
+NAME=world limpet greeting.liquid greeting.txt
+cat greeting.txt   # Hello WORLD!
+```
+
+### Render a directory
+
+```sh
+limpet --recursive config/
+```
+
+This searches `config/` and its subdirectories for `*.liquid` files. Each output is written next to its template, with the last extension removed, so `app.conf.liquid` becomes `app.conf`. Existing files are overwritten.
+
+Use `--extension` to match something else, such as `--extension tpl`.
+
+## Behaviour to know about
+
+- Referencing an undefined variable is an error. The error message lists the names of all environment variables.
+- In single-file mode, a failed render exits with status 1.
+- In recursive mode, a failed file is reported and the scan continues. The exit status is still 0.
+- Messages, including errors, go to standard output.
+
+## License
+
+[MIT](LICENSE)
