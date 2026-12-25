@@ -8,13 +8,24 @@ NAME=world limpet greeting.txt.liquid    # writes greeting.txt
 
 ## Install
 
-There is no current binary distribution. To build from source, install [Rust](https://rustup.rs/) and run:
+From 0.3.0 on, each [release](https://github.com/bacoboy/limpet/releases) has static Linux binaries for x86-64 and arm64, with a `SHA256SUMS` file. Download the archive for your machine and `SHA256SUMS`, then:
 
 ```sh
-cargo build --release
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf limpet-0.3.0-x86_64-unknown-linux-musl.tar.gz limpet
 ```
 
-The binary is written to `target/release/limpet`.
+The checksum shows the download is intact. To also check that the archive was built by this repository's release workflow, use the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify limpet-0.3.0-x86_64-unknown-linux-musl.tar.gz --repo bacoboy/limpet
+```
+
+**0.3.0 isn't released yet.** Until it is, or for other platforms, install [Rust](https://rustup.rs/) and build from source:
+
+```sh
+cargo install --locked --git https://github.com/bacoboy/limpet
+```
 
 ## Usage
 
@@ -178,16 +189,15 @@ cargo fmt --check
 
 ## Releasing
 
-**The release workflow isn't set up yet, so pushing a tag doesn't build or publish anything.** This is how releases will work.
-
 Ordinary commits release nothing. Pushing a version tag starts a GitHub Actions workflow, which:
 
 1. Checks that the tag matches the version in `Cargo.toml`.
 2. Runs the tests, clippy, the format check and `cargo audit`.
 3. Builds static Linux binaries for x86-64 and arm64 with `cargo build --release --locked`.
-4. Creates a GitHub release with the archives and their checksums.
+4. Signs a build attestation for each archive.
+5. Creates a GitHub release with the archives and their checksums.
 
-If any step fails, nothing is published.
+If any step fails, nothing is published. A tag with a suffix, such as `0.4.0-rc1`, becomes a pre-release. To try the build without releasing, run the workflow by hand from the Actions tab: it does everything except publish.
 
 To release, set the version in `Cargo.toml`, for example to `0.3.0`, then:
 
