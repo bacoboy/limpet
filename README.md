@@ -48,8 +48,11 @@ This searches `config/` and its subdirectories for `*.liquid` files. Each output
 
 Use `--extension` to match something else, such as `--extension tpl`.
 
+Symlinked templates are rendered, with the output written next to the link. Symlinked directories are not searched.
+
 ## Behaviour to know about
 
+- Environment variables whose name or value isn't valid UTF-8 are ignored.
 - Referencing an undefined variable is an error. The error message names the missing variable.
 - In single-file mode, a failed render exits with status 1 and leaves the destination untouched.
 - Wrong arguments exit with status 2.

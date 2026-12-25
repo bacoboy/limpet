@@ -131,7 +131,11 @@ fn render_dir(
             }
         };
         let source = entry.path();
-        if !entry.file_type().is_file() || source.extension().is_none_or(|ext| ext != extension) {
+        // Symlinks to files are rendered. Symlinked directories are not descended into.
+        // A broken link gets through, so that reading it reports the failure.
+        let kind = entry.file_type();
+        let is_template = kind.is_file() || (kind.is_symlink() && !source.is_dir());
+        if !is_template || source.extension().is_none_or(|ext| ext != extension) {
             continue;
         }
         matched = true;
