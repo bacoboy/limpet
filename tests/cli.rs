@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use assert_cmd::Command;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use tempfile::TempDir;
 
@@ -129,7 +130,8 @@ fn recursive_on_a_missing_directory_says_why() {
         .success()
         .stdout(contains(
             "ERROR processing directory entry nodir: No such file",
-        ));
+        ))
+        .stdout(contains("No files with extension").not());
 }
 
 #[test]
@@ -164,4 +166,14 @@ fn fail_on_error_counts_an_unreadable_directory() {
         .args(["-r", "--fail-on-error", "nodir"])
         .assert()
         .code(1);
+}
+
+#[test]
+fn says_when_nothing_matches_without_failing() {
+    let dir = workdir(&[("d/a.liquid", "{{ NAME }}")]);
+    limpet(dir.path())
+        .args(["-r", "--fail-on-error", "-e", "tmpl", "d"])
+        .assert()
+        .success()
+        .stdout("Scanning directory d...\nNo files with extension \"tmpl\" found in d\n");
 }

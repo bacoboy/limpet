@@ -110,6 +110,7 @@ fn render_dir(
     extension: &str,
 ) -> bool {
     let mut failed = false;
+    let mut matched = false;
     println!("Scanning directory {}...", dir.display());
     for entry in WalkDir::new(dir) {
         let entry = match entry {
@@ -133,6 +134,7 @@ fn render_dir(
         if !entry.file_type().is_file() || source.extension().is_none_or(|ext| ext != extension) {
             continue;
         }
+        matched = true;
         let dest = source.with_extension("");
         match render_file(parser, globals, source, &dest) {
             Ok(()) => println!("Processed: {} => {}", source.display(), dest.display()),
@@ -141,6 +143,13 @@ fn render_dir(
                 println!("ERROR processing file {}: {e:#}", source.display());
             }
         }
+    }
+    // After a failure the scan may be incomplete, so don't claim there was nothing to find.
+    if !matched && !failed {
+        println!(
+            "No files with extension \"{extension}\" found in {}",
+            dir.display()
+        );
     }
     failed
 }
