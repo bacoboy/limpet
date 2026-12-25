@@ -50,6 +50,19 @@ Use `--extension` to match something else, such as `--extension tpl`.
 
 Symlinked templates are rendered, with the output written next to the link. Symlinked directories are not searched.
 
+#### More than one extension
+
+`--extension` takes a single value. To render several kinds of template, run `limpet` once for each:
+
+```sh
+limpet --recursive --fail-on-error --extension liquid config/ &&
+limpet --recursive --fail-on-error --extension tpl config/
+```
+
+With `--fail-on-error`, `&&` stops at the first run that has a failure.
+
+Don't give two templates names that differ only in the extension. `app.conf.liquid` and `app.conf.tpl` both render to `app.conf`, and the later run overwrites the earlier one without warning.
+
 ## Behaviour to know about
 
 - Environment variables whose name or value isn't valid UTF-8 are ignored.
