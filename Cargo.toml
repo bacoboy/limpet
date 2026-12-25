@@ -1,6 +1,6 @@
 [package]
 name = "limpet"
-version = "0.2.3"
+version = "0.3.0-dev"
 authors = ["Steve Hoffman <steve@limpet.io>"]
 description = "Render Liquid templates using environment variables"
 repository = "https://github.com/bacoboy/limpet"

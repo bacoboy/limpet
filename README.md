@@ -176,6 +176,32 @@ cargo clippy --all-targets
 cargo fmt --check
 ```
 
+## Releasing
+
+**The release workflow isn't set up yet, so pushing a tag doesn't build or publish anything.** This is how releases will work.
+
+Ordinary commits release nothing. Pushing a version tag starts a GitHub Actions workflow, which:
+
+1. Checks that the tag matches the version in `Cargo.toml`.
+2. Runs the tests, clippy, the format check and `cargo audit`.
+3. Builds static Linux binaries for x86-64 and arm64 with `cargo build --release --locked`.
+4. Creates a GitHub release with the archives and their checksums.
+
+If any step fails, nothing is published.
+
+To release, set the version in `Cargo.toml`, for example to `0.3.0`, then:
+
+```sh
+cargo test    # also records the new version in Cargo.lock
+git add Cargo.toml Cargo.lock
+git commit -m "Release 0.3.0"
+git push
+git tag 0.3.0
+git push origin 0.3.0
+```
+
+Tags have no `v` prefix. To patch an older release, branch from its tag, fix, raise the version and tag the branch.
+
 ## License
 
 [MIT](LICENSE)
