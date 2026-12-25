@@ -1,12 +1,14 @@
 # limpet
 
-A command line tool that renders [Liquid](https://shopify.github.io/liquid/) templates, using environment variables as the template data.
+A command line tool that renders [Liquid](https://shopify.github.io/liquid/) templates, using environment variables as the template data. It is handy for writing configuration files when a service or container starts.
+
+```sh
+NAME=world limpet greeting.txt.liquid    # writes greeting.txt
+```
 
 ## Install
 
-There is no current binary distribution. The last release, [0.2.3](https://github.com/bacoboy/limpet/releases/tag/0.2.3), has a Linux x86-64 build attached.
-
-To build from source, install [Rust](https://rustup.rs/) and run:
+There is no current binary distribution. To build from source, install [Rust](https://rustup.rs/) and run:
 
 ```sh
 cargo build --release
@@ -17,61 +19,154 @@ The binary is written to `target/release/limpet`.
 ## Usage
 
 ```
-limpet [OPTIONS] <SOURCE> <DEST>
-limpet [OPTIONS] --recursive <DIR>
+limpet [OPTIONS] <TEMPLATE> [DEST]
+limpet [OPTIONS] <DIR>
 
 Options:
-  -r, --recursive        Render every matching file under DIR
-  -e, --extension <EXT>  Template extension to look for with --recursive [default: liquid]
-      --fail-on-error    With --recursive, exit with status 1 if anything failed
+  -e, --extension <EXT>  Extension that marks a template [default: liquid]
+  -n, --no-clobber       Leave existing output files as they are
   -v, --version          Print version
   -h, --help             Print help
 ```
 
-### Render one file
+`limpet` looks at what is on disk to decide whether you gave it a file or a directory. The name makes no difference.
 
-Every environment variable is available in the template under its own name.
-
-```sh
-echo 'Hello {{ NAME | upcase }}!' > greeting.liquid
-NAME=world limpet greeting.liquid greeting.txt
-cat greeting.txt   # Hello WORLD!
-```
-
-### Render a directory
+### One file
 
 ```sh
-limpet --recursive config/
+limpet app.conf.liquid                  # writes app.conf next to the template
+limpet app.conf.liquid /etc/app.conf    # writes where you say
+limpet greeting.txt out.txt             # any file name works if you give DEST
 ```
 
-This searches `config/` and its subdirectories for `*.liquid` files. Each output is written next to its template, with the last extension removed, so `app.conf.liquid` becomes `app.conf`. Existing files are overwritten.
+Without `DEST`, the output name is the template name with its extension removed, so the template has to end in that extension.
 
-Use `--extension` to match something else, such as `--extension tpl`.
+### A directory
 
-Symlinked templates are rendered, with the output written next to the link. Symlinked directories are not searched.
+```sh
+limpet config/
+```
 
-#### More than one extension
+Every `*.liquid` file in `config/` and its subdirectories is rendered next to itself: `config/app.conf.liquid` becomes `config/app.conf`.
+
+Symlinked templates are rendered, with the output written next to the link. Symlinked directories inside `config/` are not searched.
+
+### Another extension
+
+```sh
+limpet --extension tpl config/
+```
 
 `--extension` takes a single value. To render several kinds of template, run `limpet` once for each:
 
 ```sh
-limpet --recursive --fail-on-error --extension liquid config/ &&
-limpet --recursive --fail-on-error --extension tpl config/
+limpet --extension liquid config/ && limpet --extension tpl config/
 ```
 
-With `--fail-on-error`, `&&` stops at the first run that has a failure.
+`&&` stops at the first run that has a failure. Don't give two templates names that differ only in the extension: `app.conf.liquid` and `app.conf.tpl` both render to `app.conf`, and the later run overwrites the earlier one.
 
-Don't give two templates names that differ only in the extension. `app.conf.liquid` and `app.conf.tpl` both render to `app.conf`, and the later run overwrites the earlier one without warning.
+### Keeping existing files
 
-## Behaviour to know about
+By default `limpet` overwrites its output, so running it again picks up new values. With `--no-clobber` it only writes files that don't exist yet, which keeps any edits made since the first run:
 
-- Environment variables whose name or value isn't valid UTF-8 are ignored.
-- Referencing an undefined variable is an error. The error message names the missing variable.
-- In single-file mode, a failed render exits with status 1 and leaves the destination untouched.
-- Wrong arguments exit with status 2.
-- In recursive mode, finding no matching files prints a message and is not an error, even with `--fail-on-error`.
-- In recursive mode, a failed file is reported and the scan continues. The exit status is still 0, unless you pass `--fail-on-error`, which tries every file and then exits with status 1 if any failed.
+```sh
+limpet --no-clobber config/
+```
+
+An existing file is reported as skipped, which is not an error. Its template isn't rendered, so problems in that template aren't reported.
+
+## Writing templates
+
+Every environment variable is available under its own name. All values are text. See the [Liquid documentation](https://shopify.github.io/liquid/) for tags and filters.
+
+### Example: a config file
+
+`server.conf.liquid`:
+
+```liquid
+listen {% if PORT %}{{ PORT }}{% else %}8080{% endif %};
+server_name {{ SERVER_NAME }};
+error_log stderr {% if DEBUG %}debug{% else %}warn{% endif %};
+```
+
+```sh
+SERVER_NAME=example.com limpet server.conf.liquid
+```
+
+`server.conf`:
+
+```
+listen 8080;
+server_name example.com;
+error_log stderr warn;
+```
+
+### Unset variables
+
+Printing an unset variable is an error, so you don't get a file with silent blanks. To give one a fallback, test it with `if`:
+
+```liquid
+{% if PORT %}{{ PORT }}{% else %}8080{% endif %}
+```
+
+**The `default` filter does not work for unset variables.** `{{ PORT | default: "8080" }}` fails when `PORT` is unset. It does apply when `PORT` is set but empty.
+
+`{% if %}` only asks whether a variable is set. A variable that is empty, or set to `false`, counts as set.
+
+### Lists
+
+```liquid
+{% assign hosts = HOSTS | split: "," %}{% for host in hosts %}server {{ host }};
+{% endfor %}
+```
+
+With `HOSTS=a.example,b.example` this produces:
+
+```
+server a.example;
+server b.example;
+```
+
+### Braces for another tool
+
+```liquid
+{% raw %}{{ keep }}{% endraw %}
+```
+
+The output is `{{ keep }}`.
+
+## Errors and exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Everything was rendered or deliberately skipped |
+| 1 | A template, an output or a directory failed |
+| 2 | The arguments were wrong |
+
+- A failed render leaves the existing output untouched.
+- In a directory, a failure doesn't stop the run. Every template is tried, then `limpet` exits with status 1.
+- A directory with no matching templates prints a warning and exits with status 0.
 - Progress messages go to standard output. Errors and warnings go to standard error.
+- Environment variables whose name or value isn't valid UTF-8 are ignored.
+
+## Migrating from 0.2.3
+
+| 0.2.3 | Now |
+|---|---|
+| `limpet -r config/` or `limpet --recursive config/` | `limpet config/`. `-r` and `--recursive` are rejected |
+| `limpet -r -e tpl config/` | `limpet -e tpl config/` |
+| `limpet in.liquid out` | Unchanged |
+
+Check these if scripts depend on `limpet`:
+
+- **A failure in a directory now exits with status 1.** It used to exit 0. A startup script that stops on errors will now stop on a broken template. To carry on as before, use `limpet config/ || true`, which also ignores every other failure.
+- **Errors now go to standard error.** A script that searches standard output for `ERROR` has to read standard error.
+- **Wrong arguments exit with status 2** instead of 1.
+- **The undefined-variable error no longer lists your environment variables.** It names only the missing one.
+- **Symlinked templates in a directory are now rendered.** They used to be skipped.
+- **A template that isn't valid UTF-8 is an error** instead of a crash.
+
+Templates themselves should not need changes: the template engine was upgraded, and the constructs compared between the two versions gave the same results.
 
 ## Development
 
