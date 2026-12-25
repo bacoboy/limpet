@@ -45,8 +45,8 @@ fn undefined_variable_fails_and_leaves_the_destination_alone() {
         .args(["in.txt", "out.txt"])
         .assert()
         .code(1)
-        .stdout(contains("Unknown variable"))
-        .stdout(contains("requested variable=NOPE"));
+        .stderr(contains("Unknown variable"))
+        .stderr(contains("requested variable=NOPE"));
     assert_eq!(read(&dir, "out.txt"), "old");
 }
 
@@ -59,7 +59,7 @@ fn bad_input_is_an_error_not_a_panic() {
             .args([source, "out.txt"])
             .assert()
             .code(1)
-            .stdout(contains("ERROR processing file"));
+            .stderr(contains("ERROR processing file"));
     }
     assert!(!dir.path().join("out.txt").exists());
 }
@@ -76,7 +76,7 @@ fn recursive_strips_the_extension_and_carries_on_past_failures() {
         .assert()
         .success()
         .stdout(contains("Processed: d/a.conf.liquid => d/a.conf"))
-        .stdout(contains("ERROR processing file d/sub/bad.liquid"));
+        .stderr(contains("ERROR processing file d/sub/bad.liquid"));
     assert_eq!(read(&dir, "d/a.conf"), "world");
     assert!(!dir.path().join("d/sub/b").exists());
 }
@@ -128,10 +128,10 @@ fn recursive_on_a_missing_directory_says_why() {
         .args(["-r", "nodir"])
         .assert()
         .success()
-        .stdout(contains(
+        .stderr(contains(
             "ERROR processing directory entry nodir: No such file",
         ))
-        .stdout(contains("No files with extension").not());
+        .stderr(contains("No files with extension").not());
 }
 
 #[test]
@@ -145,8 +145,8 @@ fn fail_on_error_renders_everything_then_exits_1() {
         .args(["-r", "--fail-on-error", "d"])
         .assert()
         .code(1)
-        .stdout(contains("ERROR processing file d/a.liquid"))
-        .stdout(contains("ERROR processing file d/c.liquid"));
+        .stderr(contains("ERROR processing file d/a.liquid"))
+        .stderr(contains("ERROR processing file d/c.liquid"));
     assert_eq!(read(&dir, "d/b"), "world");
 }
 
@@ -175,7 +175,8 @@ fn says_when_nothing_matches_without_failing() {
         .args(["-r", "--fail-on-error", "-e", "tmpl", "d"])
         .assert()
         .success()
-        .stdout("Scanning directory d...\nNo files with extension \"tmpl\" found in d\n");
+        .stdout("Scanning directory d...\n")
+        .stderr("No files with extension \"tmpl\" found in d\n");
 }
 
 #[test]
@@ -199,12 +200,12 @@ fn an_unwritable_output_is_a_failure() {
         .args(["d/a.liquid", "d/a"])
         .assert()
         .code(1)
-        .stdout(contains("Destination file <d/a>"));
+        .stderr(contains("Destination file <d/a>"));
     limpet(dir.path())
         .args(["-r", "--fail-on-error", "d"])
         .assert()
         .code(1)
-        .stdout(contains("Destination file <d/a>"));
+        .stderr(contains("Destination file <d/a>"));
 }
 
 #[test]
@@ -236,7 +237,7 @@ fn environment_variables_that_are_not_utf8_are_skipped() {
         .args(["uses_it.txt", "out.txt"])
         .assert()
         .code(1)
-        .stdout(contains("requested variable=BAD"));
+        .stderr(contains("requested variable=BAD"));
 }
 
 #[cfg(unix)]
@@ -269,5 +270,5 @@ fn a_broken_symlink_is_a_failure() {
         .args(["-r", "--fail-on-error", "d"])
         .assert()
         .code(1)
-        .stdout(contains("ERROR processing file d/a.liquid"));
+        .stderr(contains("ERROR processing file d/a.liquid"));
 }

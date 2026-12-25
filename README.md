@@ -58,7 +58,7 @@ Symlinked templates are rendered, with the output written next to the link. Syml
 - Wrong arguments exit with status 2.
 - In recursive mode, finding no matching files prints a message and is not an error, even with `--fail-on-error`.
 - In recursive mode, a failed file is reported and the scan continues. The exit status is still 0, unless you pass `--fail-on-error`, which tries every file and then exits with status 1 if any failed.
-- Messages, including processing errors, go to standard output. Argument errors go to standard error.
+- Progress messages go to standard output. Errors and warnings go to standard error.
 
 ## Development
 

@@ -47,7 +47,7 @@ fn main() -> ExitCode {
     let parser = match liquid::ParserBuilder::with_stdlib().build() {
         Ok(parser) => parser,
         Err(e) => {
-            println!("ERROR building the template parser: {e}");
+            eprintln!("ERROR building the template parser: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -60,7 +60,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(e) => {
-                println!("ERROR processing file {}: {e:#}", args.source.display());
+                eprintln!("ERROR processing file {}: {e:#}", args.source.display());
                 ExitCode::FAILURE
             }
         },
@@ -120,12 +120,12 @@ fn render_dir(
                 // walkdir's own message leaves out the cause.
                 match (e.path(), e.io_error()) {
                     (Some(path), Some(cause)) => {
-                        println!(
+                        eprintln!(
                             "ERROR processing directory entry {}: {cause}",
                             path.display()
                         )
                     }
-                    _ => println!("ERROR processing directory entry: {e}"),
+                    _ => eprintln!("ERROR processing directory entry: {e}"),
                 }
                 continue;
             }
@@ -144,13 +144,13 @@ fn render_dir(
             Ok(()) => println!("Processed: {} => {}", source.display(), dest.display()),
             Err(e) => {
                 failed = true;
-                println!("ERROR processing file {}: {e:#}", source.display());
+                eprintln!("ERROR processing file {}: {e:#}", source.display());
             }
         }
     }
     // After a failure the scan may be incomplete, so don't claim there was nothing to find.
     if !matched && !failed {
-        println!(
+        eprintln!(
             "No files with extension \"{extension}\" found in {}",
             dir.display()
         );
