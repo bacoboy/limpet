@@ -2,10 +2,18 @@
 name = "limpet"
 version = "0.2.3"
 authors = ["Steve Hoffman <steve@limpet.io>"]
-edition = '2018'
+description = "Render Liquid templates using environment variables"
+repository = "https://github.com/bacoboy/limpet"
+license = "MIT"
+edition = "2024"
 
 [dependencies]
-rustc-serialize = "0.3.24"
-docopt = "0.6.83"
-liquid = "0.20.1"
-walkdir = "2.3.1"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+liquid = "0.26.11"
+walkdir = "3.1.1"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"

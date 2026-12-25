@@ -1,195 +1,126 @@
-use docopt::Docopt;
-use liquid::Template;
 use std::env;
-use std::fs::File;
-use std::io::Read;
-use std::io::Write;
-use std::path::PathBuf;
-use std::process::exit;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::{ArgAction, Parser};
+use liquid::model::Value;
 use walkdir::WalkDir;
 
-const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-
-const USAGE: &'static str = "
-Usage: limpet [options] <source> <dest>
-       limpet [options] --recursive <dir>
-       limpet (--help | --version)
-
-Options:
-    -h, --help              Show this message.
-    -v, --version           Show the version of limpet.
-    -r, --recursive         Scan for files with extension from given directory.  Outputs to same directory.
-    -e, --extension=EXT     Override the default extention for recursive scans [default: liquid].
-";
-
-#[derive(RustcDecodable)]
+/// Render Liquid templates using environment variables.
+#[derive(Parser)]
+#[command(
+    version = concat!("v", env!("CARGO_PKG_VERSION")),
+    disable_version_flag = true,
+    override_usage = "limpet [OPTIONS] <SOURCE> <DEST>\n       limpet [OPTIONS] --recursive <DIR>"
+)]
 struct Args {
-    arg_source: String,
-    arg_dest: String,
-    flag_extension: String,
-    flag_recursive: bool,
-    arg_dir: String,
-    // flag_help: bool,  Don't need this - it's automatically processed by docopt
-    flag_version: bool,
+    /// Template to render, or the directory to scan with --recursive
+    #[arg(value_name = "SOURCE|DIR")]
+    source: PathBuf,
+
+    /// File to write the result to
+    #[arg(required_unless_present = "recursive", conflicts_with = "recursive")]
+    dest: Option<PathBuf>,
+
+    /// Render every matching file under DIR, writing each next to its template
+    #[arg(short, long)]
+    recursive: bool,
+
+    /// Template extension to look for with --recursive
+    #[arg(short, long, value_name = "EXT", default_value = "liquid")]
+    extension: String,
+
+    /// Print version
+    #[arg(short, long, action = ArgAction::Version)]
+    version: Option<bool>,
 }
 
-fn process_single_file(
-    source: &PathBuf,
-    destination: &PathBuf,
-    context: &mut liquid::Object,
-) -> Result<(), String> {
-    // Read in full template as string
-    match File::open(source.as_path()) {
-        Ok(mut f) => {
-            // Double check that the source isn't a directory
-            if let Ok(metadata) = source.metadata() {
-                if metadata.is_dir() {
-                    return Err(format!("Source file {:?} can't be a directory.  Did you mean to use the --recursive option?", &source));
-                }
+fn main() -> ExitCode {
+    let args = Args::parse();
 
-            // TODO: save permissions to set file with later?
-            // let permissions = metadata.permissions();
-            } else {
-                return Err(format!(
-                    "Problem reading source file metadata <{:?}>: Could be permissions.",
-                    &source
-                ));
-            }
-
-            // Read template and process
-            let mut contents: Vec<u8> = Vec::new();
-            let _ = f
-                .read_to_end(&mut contents)
-                .expect("Couldn't read whole file");
-            // println!("Read {} bytes", size);
-            let template_string = String::from_utf8(contents).unwrap();
-            let template_result = liquid::ParserBuilder::with_stdlib()
-                .build()
-                .unwrap()
-                .parse(&template_string);
-
-            let template: Template = match template_result {
-                Ok(t) => t,
-                Err(e) => return Err(e.to_string()),
-            };
-
-            match template.render(context) {
-                Ok(output_string) => {
-                    match File::create(&destination) {
-                        Ok(mut output_file) => {
-                            if let Err(e) = output_file.write_all(&output_string.into_bytes()) {
-                                return Err(format!(
-                                    "Error writing file {}: {}",
-                                    destination.to_str().unwrap(),
-                                    &e
-                                ));
-                            }
-                            // I don't think we need to flush/close in rust.
-                            // output_file.flush();
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            return Err(format!(
-                                "Destination file <{}>: {}",
-                                destination.to_str().unwrap(),
-                                &e
-                            ));
-                        }
-                    }
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "Unknown error while rendering the template for {}: {}",
-                        source.to_str().unwrap(),
-                        e.to_string(),
-                    ));
-                }
-            }
-        }
+    let parser = match liquid::ParserBuilder::with_stdlib().build() {
+        Ok(parser) => parser,
         Err(e) => {
-            return Err(format!("{:?}", e));
+            println!("ERROR building the template parser: {e}");
+            return ExitCode::FAILURE;
         }
-    }
-}
+    };
+    let globals = env_globals();
 
-fn main() {
-    let args: Args = Docopt::new(USAGE)
-        .and_then(|d| d.decode())
-        .unwrap_or_else(|e| e.exit());
-
-    // Build a data context for the liquid templates
-    let mut data = liquid::Object::new();
-    for (key, value) in env::vars() {
-        // println!("key: {} value: {}", &key, &value);
-        data.insert(key.into(), liquid::model::Value::scalar(value));
-    }
-
-    if args.flag_version {
-        println!("limpet v{}", VERSION);
-        exit(0);
-    }
-
-    if args.flag_recursive {
-        // Do recursive scan starting at <dir>
-        println!("Scanning directory {}...", &args.arg_dir);
-        for entry in WalkDir::new(&args.arg_dir) {
-            match entry {
-                Ok(ref e) => {
-                    // println!("Scanning directory {} ", e.path().display());
-                    if e.file_type().is_file() {
-                        let p = e.path();
-                        // println!("{} is a file", p.display());
-                        if let Some(ext) = p.extension() {
-                            if ext.to_str() == Some(&args.flag_extension) {
-                                if let Some(parent) = p.parent() {
-                                    let mut dest = PathBuf::from(parent);
-                                    if let Some(file_stem) = p.file_stem() {
-                                        dest.push(file_stem);
-                                        // println!("Processing file {} into {}", p.display(), dest.display());
-                                        match process_single_file(
-                                            &p.to_path_buf(),
-                                            &dest,
-                                            &mut data,
-                                        ) {
-                                            Ok(_) => {
-                                                println!(
-                                                    "Processed: {} => {}",
-                                                    p.to_path_buf().display(),
-                                                    dest.display()
-                                                );
-                                            }
-                                            Err(e) => {
-                                                println!(
-                                                    "ERROR processing file {}: {:?}",
-                                                    p.display(),
-                                                    e
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Err(ref e) => {
-                    println!("ERROR processing directory entry {:?}: {:?}", entry, e);
-                }
-            }
-        }
-    } else {
-        // Do single file
-        let source = PathBuf::from(&args.arg_source);
-        let dest = PathBuf::from(&args.arg_dest);
-        match process_single_file(&source.to_path_buf(), &dest, &mut data) {
-            Ok(_) => {
-                println!("Processed: {} => {}", source.display(), dest.display());
-                exit(0);
+    match args.dest {
+        Some(dest) => match render_file(&parser, &globals, &args.source, &dest) {
+            Ok(()) => {
+                println!("Processed: {} => {}", args.source.display(), dest.display());
+                ExitCode::SUCCESS
             }
             Err(e) => {
-                println!("ERROR processing file {}: {:}", source.display(), e);
-                exit(1);
+                println!("ERROR processing file {}: {e:#}", args.source.display());
+                ExitCode::FAILURE
             }
+        },
+        // clap only allows a missing destination with --recursive.
+        None => {
+            render_dir(&parser, &globals, &args.source, &args.extension);
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+/// The template data: every environment variable that is valid UTF-8.
+fn env_globals() -> liquid::Object {
+    env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .map(|(key, value)| (key.into(), Value::scalar(value)))
+        .collect()
+}
+
+fn render_file(
+    parser: &liquid::Parser,
+    globals: &liquid::Object,
+    source: &Path,
+    dest: &Path,
+) -> Result<()> {
+    if source.is_dir() {
+        bail!(
+            "Source file {source:?} can't be a directory.  Did you mean to use the --recursive option?"
+        );
+    }
+    let template = fs::read_to_string(source).context("Reading the template")?;
+    // Render fully before touching the destination, so a failure leaves it as it was.
+    let output = parser.parse(&template)?.render(globals)?;
+    fs::write(dest, output).with_context(|| format!("Destination file <{}>", dest.display()))
+}
+
+/// Failures are reported and skipped; they don't stop the scan or change the exit code.
+fn render_dir(parser: &liquid::Parser, globals: &liquid::Object, dir: &Path, extension: &str) {
+    println!("Scanning directory {}...", dir.display());
+    for entry in WalkDir::new(dir) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                // walkdir's own message leaves out the cause.
+                match (e.path(), e.io_error()) {
+                    (Some(path), Some(cause)) => {
+                        println!(
+                            "ERROR processing directory entry {}: {cause}",
+                            path.display()
+                        )
+                    }
+                    _ => println!("ERROR processing directory entry: {e}"),
+                }
+                continue;
+            }
+        };
+        let source = entry.path();
+        if !entry.file_type().is_file() || source.extension().is_none_or(|ext| ext != extension) {
+            continue;
+        }
+        let dest = source.with_extension("");
+        match render_file(parser, globals, source, &dest) {
+            Ok(()) => println!("Processed: {} => {}", source.display(), dest.display()),
+            Err(e) => println!("ERROR processing file {}: {e:#}", source.display()),
         }
     }
 }

@@ -2,13 +2,11 @@
 
 A command line tool that renders [Liquid](https://shopify.github.io/liquid/) templates, using environment variables as the template data.
 
-> **Status:** being modernized. The source does not currently build: the port from `rustc-serialize` to `serde` is unfinished.
-
 ## Install
 
 There is no current binary distribution. The last release, [0.2.3](https://github.com/bacoboy/limpet/releases/tag/0.2.3), has a Linux x86-64 build attached.
 
-To build from source (once the port above is done), install [Rust](https://rustup.rs/) and run:
+To build from source, install [Rust](https://rustup.rs/) and run:
 
 ```sh
 cargo build --release
@@ -19,15 +17,14 @@ The binary is written to `target/release/limpet`.
 ## Usage
 
 ```
-limpet [options] <source> <dest>
-limpet [options] --recursive <dir>
-limpet (--help | --version)
+limpet [OPTIONS] <SOURCE> <DEST>
+limpet [OPTIONS] --recursive <DIR>
 
 Options:
-  -h, --help           Show the help message.
-  -v, --version        Show the version of limpet.
-  -r, --recursive      Render every matching file under <dir>.
-  -e, --extension=EXT  Extension to match in recursive mode [default: liquid].
+  -r, --recursive        Render every matching file under DIR
+  -e, --extension <EXT>  Template extension to look for with --recursive [default: liquid]
+  -v, --version          Print version
+  -h, --help             Print help
 ```
 
 ### Render one file
@@ -52,10 +49,19 @@ Use `--extension` to match something else, such as `--extension tpl`.
 
 ## Behaviour to know about
 
-- Referencing an undefined variable is an error. The error message lists the names of all environment variables.
-- In single-file mode, a failed render exits with status 1.
+- Referencing an undefined variable is an error. The error message names the missing variable.
+- In single-file mode, a failed render exits with status 1 and leaves the destination untouched.
+- Wrong arguments exit with status 2.
 - In recursive mode, a failed file is reported and the scan continues. The exit status is still 0.
-- Messages, including errors, go to standard output.
+- Messages, including processing errors, go to standard output. Argument errors go to standard error.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets
+cargo fmt --check
+```
 
 ## License
 
