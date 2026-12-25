@@ -101,6 +101,7 @@ fn wrong_arguments_are_rejected() {
         &["a", "b", "c"],
         &["-r", "d", "extra"],
         &["--bogus"],
+        &["--fail-on-error", "a", "b"],
     ] {
         limpet(dir.path()).args(args).assert().code(2);
     }
@@ -129,4 +130,38 @@ fn recursive_on_a_missing_directory_says_why() {
         .stdout(contains(
             "ERROR processing directory entry nodir: No such file",
         ));
+}
+
+#[test]
+fn fail_on_error_renders_everything_then_exits_1() {
+    let dir = workdir(&[
+        ("d/a.liquid", "{{ NOPE }}"),
+        ("d/b.liquid", "{{ NAME }}"),
+        ("d/c.liquid", "{{ NOPE }}"),
+    ]);
+    limpet(dir.path())
+        .args(["-r", "--fail-on-error", "d"])
+        .assert()
+        .code(1)
+        .stdout(contains("ERROR processing file d/a.liquid"))
+        .stdout(contains("ERROR processing file d/c.liquid"));
+    assert_eq!(read(&dir, "d/b"), "world");
+}
+
+#[test]
+fn fail_on_error_exits_0_when_nothing_fails() {
+    let dir = workdir(&[("d/a.liquid", "{{ NAME }}")]);
+    limpet(dir.path())
+        .args(["-r", "--fail-on-error", "d"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn fail_on_error_counts_an_unreadable_directory() {
+    let dir = workdir(&[]);
+    limpet(dir.path())
+        .args(["-r", "--fail-on-error", "nodir"])
+        .assert()
+        .code(1);
 }

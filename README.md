@@ -23,6 +23,7 @@ limpet [OPTIONS] --recursive <DIR>
 Options:
   -r, --recursive        Render every matching file under DIR
   -e, --extension <EXT>  Template extension to look for with --recursive [default: liquid]
+      --fail-on-error    With --recursive, exit with status 1 if anything failed
   -v, --version          Print version
   -h, --help             Print help
 ```
@@ -52,7 +53,7 @@ Use `--extension` to match something else, such as `--extension tpl`.
 - Referencing an undefined variable is an error. The error message names the missing variable.
 - In single-file mode, a failed render exits with status 1 and leaves the destination untouched.
 - Wrong arguments exit with status 2.
-- In recursive mode, a failed file is reported and the scan continues. The exit status is still 0.
+- In recursive mode, a failed file is reported and the scan continues. The exit status is still 0, unless you pass `--fail-on-error`, which tries every file and then exits with status 1 if any failed.
 - Messages, including processing errors, go to standard output. Argument errors go to standard error.
 
 ## Development

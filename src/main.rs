@@ -32,6 +32,10 @@ struct Args {
     #[arg(short, long, value_name = "EXT", default_value = "liquid")]
     extension: String,
 
+    /// With --recursive, exit with status 1 if anything failed, after trying every file
+    #[arg(long, requires = "recursive", conflicts_with = "dest")]
+    fail_on_error: bool,
+
     /// Print version
     #[arg(short, long, action = ArgAction::Version)]
     version: Option<bool>,
@@ -62,8 +66,12 @@ fn main() -> ExitCode {
         },
         // clap only allows a missing destination with --recursive.
         None => {
-            render_dir(&parser, &globals, &args.source, &args.extension);
-            ExitCode::SUCCESS
+            let failed = render_dir(&parser, &globals, &args.source, &args.extension);
+            if failed && args.fail_on_error {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
     }
 }
@@ -93,13 +101,21 @@ fn render_file(
     fs::write(dest, output).with_context(|| format!("Destination file <{}>", dest.display()))
 }
 
-/// Failures are reported and skipped; they don't stop the scan or change the exit code.
-fn render_dir(parser: &liquid::Parser, globals: &liquid::Object, dir: &Path, extension: &str) {
+/// Failures are reported and skipped; they don't stop the scan.
+/// Returns whether anything failed.
+fn render_dir(
+    parser: &liquid::Parser,
+    globals: &liquid::Object,
+    dir: &Path,
+    extension: &str,
+) -> bool {
+    let mut failed = false;
     println!("Scanning directory {}...", dir.display());
     for entry in WalkDir::new(dir) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
+                failed = true;
                 // walkdir's own message leaves out the cause.
                 match (e.path(), e.io_error()) {
                     (Some(path), Some(cause)) => {
@@ -120,7 +136,11 @@ fn render_dir(parser: &liquid::Parser, globals: &liquid::Object, dir: &Path, ext
         let dest = source.with_extension("");
         match render_file(parser, globals, source, &dest) {
             Ok(()) => println!("Processed: {} => {}", source.display(), dest.display()),
-            Err(e) => println!("ERROR processing file {}: {e:#}", source.display()),
+            Err(e) => {
+                failed = true;
+                println!("ERROR processing file {}: {e:#}", source.display());
+            }
         }
     }
+    failed
 }
