@@ -1,0 +1,127 @@
+# Pushing a version tag such as 0.3.0 publishes a release.
+# Running it by hand from the Actions tab does everything except publish.
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - name: Check that the tag matches Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Audit dependencies
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+      - run: cargo test --locked --target "$TARGET"
+      - run: cargo build --locked --release --target "$TARGET"
+      - name: Check that the binary is static
+        run: |
+          binary="target/$TARGET/release/limpet"
+          if readelf --program-headers "$binary" | grep -q INTERP; then
+            echo "::error::$binary needs a dynamic loader"
+            exit 1
+          fi
+          "$binary" --version
+      - name: Package
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          mkdir dist
+          cp "target/$TARGET/release/limpet" LICENSE README.md dist/
+          tar -C dist -czf "limpet-$version-$TARGET.tar.gz" limpet LICENSE README.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: limpet-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    # This job runs no code from the crates, so only it may write and sign.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attest where the archives were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/limpet-*.tar.gz
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum limpet-*.tar.gz > SHA256SUMS
+
+          # A tag with a suffix, such as 0.4.0-rc1, is a pre-release. Otherwise only
+          # the highest version is marked Latest, so that patching an old line doesn't
+          # take the label.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags=(--prerelease --latest=false)
+          else
+            released=$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases \
+              --json tagName --jq '.[].tagName')
+            highest=$(printf '%s\n' "$released" "$GITHUB_REF_NAME" | sort -V | tail -n 1)
+            if [ "$highest" = "$GITHUB_REF_NAME" ]; then
+              flags=(--latest)
+            else
+              flags=(--latest=false)
+            fi
+          fi
+
+          gh release create "$GITHUB_REF_NAME" limpet-*.tar.gz SHA256SUMS \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${flags[@]}"
